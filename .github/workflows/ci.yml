@@ -26,10 +26,34 @@ jobs:
       - name: Restore dependencies
         run: |
           dotnet restore Jellyfin.Plugin.Podcast.csproj
-          dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+          dotnet restore Tests/Jellyfin.Plugin.Podcast.Tests.csproj
 
       - name: Build plugin (Release)
         run: dotnet build Jellyfin.Plugin.Podcast.csproj --configuration Release --no-restore
 
-      - name: Run unit tests
-        run: dotnet test Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj --configuration Release --verbosity normal
+      - name: Run unit tests with coverage
+        run: >
+          dotnet test Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+          --configuration Release
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults
+          --verbosity normal
+
+      - name: Generate coverage report
+        shell: bash
+        run: |
+          dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool
+          .tools/reportgenerator \
+            -reports:"TestResults/**/coverage.cobertura.xml" \
+            -targetdir:"CoverageReport" \
+            -reporttypes:"HtmlInline;MarkdownSummaryGithub" \
+            -assemblyfilters:"+Jellyfin.Plugin.Podcast"
+          cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage report artifact
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: CoverageReport/
+          retention-days: 14
