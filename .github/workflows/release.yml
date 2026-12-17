@@ -51,7 +51,9 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies
-        run: dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+        run: |
+          dotnet restore Jellyfin.Plugin.Podcast.csproj
+          dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
 
       - name: Build plugin DLL (Release)
         run: >

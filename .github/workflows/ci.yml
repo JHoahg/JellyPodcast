@@ -24,7 +24,9 @@ jobs:
           dotnet-version: '9.0.x'
 
       - name: Restore dependencies
-        run: dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+        run: |
+          dotnet restore Jellyfin.Plugin.Podcast.csproj
+          dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
 
       - name: Build plugin (Release)
         run: dotnet build Jellyfin.Plugin.Podcast.csproj --configuration Release --no-restore

@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Serialization;
+using Jellyfin.Plugin.Podcast;
 using Jellyfin.Plugin.Podcast.Configuration;
 using Xunit;
 
