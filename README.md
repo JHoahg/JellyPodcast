@@ -26,9 +26,24 @@ JellyPodcast brings seamless podcast integration to Jellyfin. Simply add RSS fee
 
 ### 1. Installation
 
-**Option A: From Release (Recommended)**
+**Option A: From the Jellyfin Plugin Repository (Recommended)**
 
-1. Download `Jellyfin.Plugin.Podcast.dll` from [latest release](https://github.com/JHoahg/JellyPodcast/releases)
+1. In Jellyfin, go to **Dashboard** → **Plugins** → **Repositories**
+2. Add a repository with this URL:
+
+   `https://github.com/JHoahg/JellyPodcast/releases/latest/download/manifest.json`
+
+   For a fork, replace `JHoahg` with the fork owner's GitHub username. Markdown does not substitute repository-owner placeholders automatically.
+
+3. Save the repository and refresh the plugin catalog
+4. Find **Podcast** under the **Catalog** tab and install it
+5. Restart Jellyfin when prompted
+
+The repository URL follows the latest release automatically. Refresh the catalog to see a newly published version.
+
+**Option B: Install Manually from a Release**
+
+1. Download `Jellyfin.Plugin.Podcast.dll` from the [latest release](https://github.com/abraquax/JellyPodcast/releases/latest)
 2. Create plugin directory:
    - **Docker**: `/config/plugins/Podcast_1.0.0.0/`
    - **Windows**: `%ProgramData%\Jellyfin\Server\plugins\Podcast_1.0.0.0\`
