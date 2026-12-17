@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (e.g. v1.0.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          CLEAN="${TAG#v}"
+          CLEAN="${CLEAN#V}"
+          CLEAN="${CLEAN%%-*}"
+          IFS='.' read -r -a PARTS <<< "$CLEAN"
+          while [ "${#PARTS[@]}" -lt 4 ]; do
+            PARTS+=("0")
+          done
+          VERSION="${PARTS[0]}.${PARTS[1]}.${PARTS[2]}.${PARTS[3]}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Restore dependencies
+        run: dotnet restore Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+
+      - name: Build plugin DLL (Release)
+        run: >
+          dotnet build Jellyfin.Plugin.Podcast.csproj
+          --configuration Release
+          --no-restore
+          -p:Version=${{ steps.meta.outputs.version }}
+          -p:AssemblyVersion=${{ steps.meta.outputs.version }}
+          -p:FileVersion=${{ steps.meta.outputs.version }}
+
+      - name: Run unit tests
+        run: >
+          dotnet test Jellyfin.Plugin.Podcast.Tests/Jellyfin.Plugin.Podcast.Tests.csproj
+          --configuration Release
+          -p:Version=${{ steps.meta.outputs.version }}
+          -p:AssemblyVersion=${{ steps.meta.outputs.version }}
+          -p:FileVersion=${{ steps.meta.outputs.version }}
+          --verbosity normal
+
+      - name: Package DLL, ZIP, and update manifest.json
+        id: package
+        run: >
+          python .github/scripts/package_release.py
+          --tag "${{ steps.meta.outputs.tag }}"
+          --dll "bin/Release/net9.0/Jellyfin.Plugin.Podcast.dll"
+          --repository "${{ github.repository }}"
+
+      - name: Commit updated manifest.json to main
+        continue-on-error: true
+        shell: bash
+        run: |
+          if ! git diff --quiet manifest.json || [ -z "$(git ls-files manifest.json)" ]; then
+            cp manifest.json /tmp/manifest.json.new
+            git fetch origin main
+            git checkout -B main origin/main
+            cp /tmp/manifest.json.new manifest.json
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add manifest.json
+            git diff --staged --quiet || git commit -m "Update manifest.json for ${{ steps.meta.outputs.tag }} [skip ci]"
+            git push origin main
+          fi
+
+      - name: Create GitHub Release and attach artifacts
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            ${{ steps.package.outputs.dll_path }}
+            ${{ steps.package.outputs.zip_path }}
+            manifest.json

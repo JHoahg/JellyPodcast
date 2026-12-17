@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -43,7 +45,7 @@ public class PodcastFeedParser
 
             _logger.LogInformation("Fetching podcast feed from {Url}", resolvedUrl);
 
-            using var httpClient = _httpClientFactory.CreateClient();
+            using var httpClient = CreateHttpClient();
             var response = await httpClient.GetStringAsync(resolvedUrl, cancellationToken);
 
             var doc = XDocument.Parse(response);
@@ -247,26 +249,59 @@ public class PodcastFeedParser
         return TimeSpan.Zero;
     }
 
+    private HttpClient CreateHttpClient()
+    {
+        var httpClient = _httpClientFactory.CreateClient();
+        if (!httpClient.DefaultRequestHeaders.UserAgent.Any())
+        {
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Jellyfin.Plugin.Podcast/1.0");
+        }
+
+        return httpClient;
+    }
+
     /// <summary>
-    /// Resolves Apple Podcasts URLs to their RSS feed URLs.
+    /// Resolves Apple Podcasts URLs or Apple Podcast IDs to their RSS feed URLs.
     /// </summary>
-    /// <param name="url">The URL to check and resolve.</param>
+    /// <param name="url">The URL or Apple Podcast ID to check and resolve.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    /// <returns>The RSS feed URL if Apple Podcasts URL, otherwise the original URL.</returns>
+    /// <returns>The RSS feed URL if Apple Podcasts input, otherwise the original URL.</returns>
     private async Task<string> ResolveApplePodcastsUrlAsync(string url, CancellationToken cancellationToken)
     {
-        // Check if this is an Apple Podcasts URL
-        if (!url.Contains("podcasts.apple.com", StringComparison.OrdinalIgnoreCase))
+        var trimmed = url.Trim();
+        var appleId = ExtractApplePodcastId(trimmed);
+        var isAppleUrl = trimmed.Contains("podcasts.apple.com", StringComparison.OrdinalIgnoreCase);
+
+        if (!isAppleUrl && appleId == null)
         {
-            return url;
+            return trimmed;
+        }
+
+        // Prefer Apple's official iTunes Lookup API when a numeric Apple ID is present
+        if (appleId != null)
+        {
+            var lookupUrl = await LookupAppleFeedUrlAsync(appleId, cancellationToken);
+            if (!string.IsNullOrEmpty(lookupUrl))
+            {
+                return lookupUrl;
+            }
+        }
+
+        if (!isAppleUrl)
+        {
+            return trimmed;
         }
 
         try
         {
-            _logger.LogInformation("Detected Apple Podcasts URL, resolving to RSS feed: {Url}", url);
+            var requestUrl = trimmed.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                ? trimmed
+                : $"https://{trimmed}";
 
-            using var httpClient = _httpClientFactory.CreateClient();
-            var htmlContent = await httpClient.GetStringAsync(url, cancellationToken);
+            _logger.LogInformation("Detected Apple Podcasts URL, resolving from page HTML: {Url}", requestUrl);
+
+            using var httpClient = CreateHttpClient();
+            var htmlContent = await httpClient.GetStringAsync(requestUrl, cancellationToken);
 
             // Look for "feedUrl":"..." in the HTML/JSON
             var feedUrlMarker = "\"feedUrl\":\"";
@@ -275,7 +310,7 @@ public class PodcastFeedParser
             if (startIndex == -1)
             {
                 _logger.LogWarning("Could not find RSS feed URL in Apple Podcasts page, using original URL");
-                return url;
+                return requestUrl;
             }
 
             startIndex += feedUrlMarker.Length;
@@ -284,7 +319,7 @@ public class PodcastFeedParser
             if (endIndex == -1)
             {
                 _logger.LogWarning("Could not extract RSS feed URL from Apple Podcasts page");
-                return url;
+                return requestUrl;
             }
 
             var rssUrl = htmlContent.Substring(startIndex, endIndex - startIndex);
@@ -299,7 +334,65 @@ public class PodcastFeedParser
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error resolving Apple Podcasts URL, using original URL");
-            return url;
+            return trimmed;
+        }
+    }
+
+    private static string? ExtractApplePodcastId(string input)
+    {
+        // Support bare numeric IDs ("1665195167"), "id1665195167", or podcasts.apple.com/.../id1665195167
+        var bareMatch = Regex.Match(input, @"^(?:id)?(\d{5,})$", RegexOptions.IgnoreCase);
+        if (bareMatch.Success)
+        {
+            return bareMatch.Groups[1].Value;
+        }
+
+        if (input.Contains("podcasts.apple.com", StringComparison.OrdinalIgnoreCase))
+        {
+            var urlMatch = Regex.Match(input, @"/id(\d+)", RegexOptions.IgnoreCase);
+            if (urlMatch.Success)
+            {
+                return urlMatch.Groups[1].Value;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<string?> LookupAppleFeedUrlAsync(string appleId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var lookupEndpoint = $"https://itunes.apple.com/lookup?id={appleId}&entity=podcast";
+            _logger.LogInformation("Resolving Apple Podcast ID {AppleId} via iTunes Lookup API", appleId);
+
+            using var httpClient = CreateHttpClient();
+            var json = await httpClient.GetStringAsync(lookupEndpoint, cancellationToken);
+
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var result in results.EnumerateArray())
+                {
+                    if (result.TryGetProperty("feedUrl", out var feedUrlProp))
+                    {
+                        var feedUrl = feedUrlProp.GetString();
+                        if (!string.IsNullOrWhiteSpace(feedUrl))
+                        {
+                            _logger.LogInformation("Resolved Apple Podcast ID {AppleId} to RSS feed: {FeedUrl}", appleId, feedUrl);
+                            return feedUrl;
+                        }
+                    }
+                }
+            }
+
+            _logger.LogWarning("iTunes Lookup API returned no feedUrl for Apple ID {AppleId}", appleId);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "iTunes Lookup API failed for Apple ID {AppleId}", appleId);
+            return null;
         }
     }
 }

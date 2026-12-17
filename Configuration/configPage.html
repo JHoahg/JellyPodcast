@@ -138,6 +138,9 @@
                     PodcastConfig.loadFeeds(config.PodcastFeeds || []);
 
                     Dashboard.hideLoadingMsg();
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Failed to load plugin configuration: ' + (error && error.message ? error.message : 'Unknown error'));
                 });
             });
 
@@ -157,9 +160,12 @@
                     // Collect podcast feeds
                     config.PodcastFeeds = PodcastConfig.collectFeeds();
 
-                    ApiClient.updatePluginConfiguration(PodcastConfig.pluginUniqueId, config).then(function (result) {
-                        Dashboard.processPluginConfigurationUpdateResult(result);
-                    });
+                    return ApiClient.updatePluginConfiguration(PodcastConfig.pluginUniqueId, config);
+                }).then(function (result) {
+                    Dashboard.processPluginConfigurationUpdateResult(result);
+                }).catch(function (error) {
+                    Dashboard.hideLoadingMsg();
+                    Dashboard.alert('Failed to save plugin configuration: ' + (error && error.message ? error.message : 'Unknown error'));
                 });
 
                 return false;
