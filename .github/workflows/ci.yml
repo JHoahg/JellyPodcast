@@ -13,6 +13,8 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -46,9 +48,28 @@ jobs:
           .tools/reportgenerator \
             -reports:"TestResults/**/coverage.cobertura.xml" \
             -targetdir:"CoverageReport" \
-            -reporttypes:"HtmlInline;MarkdownSummaryGithub" \
+            -reporttypes:"HtmlInline;MarkdownSummaryGithub;Badges" \
             -assemblyfilters:"+Jellyfin.Plugin.Podcast"
           cat CoverageReport/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish coverage badges to badges branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          rm -rf /tmp/badges-repo
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git clone --depth 1 --branch badges "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" /tmp/badges-repo
+          else
+            git init /tmp/badges-repo
+            git -C /tmp/badges-repo checkout --orphan badges
+            git -C /tmp/badges-repo remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          fi
+          cp CoverageReport/badge_linecoverage.svg /tmp/badges-repo/coverage.svg
+          cp CoverageReport/badge_branchcoverage.svg /tmp/badges-repo/branch-coverage.svg
+          git -C /tmp/badges-repo config user.name "github-actions[bot]"
+          git -C /tmp/badges-repo config user.email "github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/badges-repo add coverage.svg branch-coverage.svg
+          git -C /tmp/badges-repo diff --staged --quiet || (git -C /tmp/badges-repo commit -m "Update coverage badges [skip ci]" && git -C /tmp/badges-repo push origin badges)
 
       - name: Upload coverage report artifact
         uses: actions/upload-artifact@v4

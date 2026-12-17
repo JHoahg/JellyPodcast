@@ -5,6 +5,8 @@
 ![Jellyfin](https://img.shields.io/badge/Jellyfin-10.11.x-blue)
 ![.NET](https://img.shields.io/badge/.NET-9.0-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
+![CI](https://github.com/abraquax/JellyPodcast/actions/workflows/ci.yml/badge.svg)
+![Coverage](https://raw.githubusercontent.com/abraquax/JellyPodcast/badges/coverage.svg)
 
 JellyPodcast brings seamless podcast integration to Jellyfin. Simply add RSS feed URLs and the plugin automatically organizes your podcasts as TV shows, complete with artwork, metadata, and automatic updates.
 
