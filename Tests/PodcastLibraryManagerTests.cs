@@ -216,7 +216,7 @@ public class PodcastLibraryManagerTests
             Assert.True(File.Exists(Path.Combine(podcastDir, "folder.jpg")));
 
             var tvShowNfo = XDocument.Load(Path.Combine(podcastDir, "tvshow.nfo"));
-            Assert.Equal("Custom- Show", tvShowNfo.Root?.Element("title")?.Value);
+            Assert.Equal("Custom: Show", tvShowNfo.Root?.Element("title")?.Value);
             Assert.Equal("Show & Tell", tvShowNfo.Root?.Element("plot")?.Value);
             Assert.Equal("Host <One>", tvShowNfo.Root?.Element("studio")?.Value);
 
