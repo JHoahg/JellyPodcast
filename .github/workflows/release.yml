@@ -73,29 +73,15 @@ jobs:
           -p:FileVersion=${{ steps.meta.outputs.version }}
           --verbosity normal
 
-      - name: Package DLL, ZIP, and update manifest.json
+      - name: Package DLL, ZIP, and build release manifest.json
         id: package
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >
           python .github/scripts/package_release.py
           --tag "${{ steps.meta.outputs.tag }}"
           --dll "bin/Release/net9.0/Jellyfin.Plugin.Podcast.dll"
           --repository "${{ github.repository }}"
-
-      - name: Commit updated manifest.json to main
-        continue-on-error: true
-        shell: bash
-        run: |
-          if ! git diff --quiet manifest.json || [ -z "$(git ls-files manifest.json)" ]; then
-            cp manifest.json /tmp/manifest.json.new
-            git fetch origin main
-            git checkout -B main origin/main
-            cp /tmp/manifest.json.new manifest.json
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add manifest.json
-            git diff --staged --quiet || git commit -m "Update manifest.json for ${{ steps.meta.outputs.tag }} [skip ci]"
-            git push origin main
-          fi
 
       - name: Create GitHub Release and attach artifacts
         uses: softprops/action-gh-release@v2
@@ -106,4 +92,4 @@ jobs:
           files: |
             ${{ steps.package.outputs.dll_path }}
             ${{ steps.package.outputs.zip_path }}
-            manifest.json
+            ${{ steps.package.outputs.manifest_path }}

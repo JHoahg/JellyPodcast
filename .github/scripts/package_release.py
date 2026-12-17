@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package Jellyfin plugin DLL, meta.json, ZIP archive, and update manifest.json."""
+"""Package Jellyfin plugin DLL, meta.json, ZIP archive, and build release manifest.json."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import json
 import os
 import re
 import shutil
+import urllib.error
+import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,7 +56,6 @@ def parse_build_yaml(path: Path) -> dict[str, str]:
 def normalize_version(tag_or_version: str) -> str:
     """Normalize a tag like 'v1.0.1' or '1.0.1' to a 4-part Jellyfin version '1.0.1.0'."""
     cleaned = tag_or_version.strip().lstrip("vV")
-    # Strip pre-release suffix if present for assembly/Jellyfin 4-part version
     cleaned = cleaned.split("-", 1)[0]
     parts = [p for p in cleaned.split(".") if p.isdigit()]
     if not parts:
@@ -64,14 +65,89 @@ def normalize_version(tag_or_version: str) -> str:
     return ".".join(parts[:4])
 
 
+def fetch_previous_release_manifest(repository: str, current_tag: str, token: str | None) -> list[dict] | None:
+    """Fetch manifest.json from the most recent GitHub release that already has one."""
+    if "/" not in repository:
+        raise ValueError(f"Invalid GitHub repository: {repository!r}")
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "Jellyfin.Plugin.Podcast-Release",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    page = 1
+    while True:
+        api_url = f"https://api.github.com/repos/{repository}/releases?per_page=100&page={page}"
+        try:
+            req = urllib.request.Request(api_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                releases = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"Could not query previous GitHub releases: {exc}") from exc
+
+        if not isinstance(releases, list):
+            raise RuntimeError("GitHub releases API returned an unexpected response.")
+
+        for release in releases:
+            # Ignore the current release, which may already exist without its final assets.
+            if release.get("tag_name") == current_tag:
+                continue
+            for asset in release.get("assets", []):
+                if asset.get("name") != "manifest.json":
+                    continue
+
+                download_url = asset.get("browser_download_url")
+                if not download_url:
+                    raise RuntimeError(f"Release {release.get('tag_name')} has no manifest download URL.")
+                try:
+                    asset_req = urllib.request.Request(
+                        download_url,
+                        headers={"User-Agent": "Jellyfin.Plugin.Podcast-Release"},
+                    )
+                    with urllib.request.urlopen(asset_req, timeout=15) as asset_resp:
+                        manifest = json.loads(asset_resp.read().decode("utf-8"))
+                except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+                    raise RuntimeError(
+                        f"Could not download manifest from release {release.get('tag_name')}: {exc}"
+                    ) from exc
+
+                if not isinstance(manifest, list):
+                    raise RuntimeError(
+                        f"Manifest attached to release {release.get('tag_name')} has an unexpected format."
+                    )
+                return manifest
+
+        if len(releases) < 100:
+            return None
+        page += 1
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Package Jellyfin plugin release assets.")
     parser.add_argument("--tag", required=True, help="Release tag (e.g. v1.0.1)")
     parser.add_argument("--dll", required=True, type=Path, help="Path to built Jellyfin.Plugin.Podcast.dll")
     parser.add_argument("--repository", required=True, help="GitHub repository (owner/repo)")
     parser.add_argument("--output-dir", default="release-assets", type=Path, help="Output directory")
-    parser.add_argument("--manifest", default="manifest.json", type=Path, help="Path to manifest.json")
+    parser.add_argument(
+        "--manifest",
+        default=None,
+        type=Path,
+        help="Output path for generated release manifest.json (defaults to <output-dir>/manifest.json)",
+    )
+    parser.add_argument(
+        "--template-manifest",
+        default="manifest.json",
+        type=Path,
+        help="Template manifest.json on main",
+    )
     parser.add_argument("--build-yaml", default="build.yaml", type=Path, help="Path to build.yaml")
+    parser.add_argument(
+        "--skip-remote-manifest",
+        action="store_true",
+        help="Do not query GitHub Releases API for previous manifest.json (for offline/local runs)",
+    )
     args = parser.parse_args()
 
     if not args.dll.is_file():
@@ -83,6 +159,8 @@ def main() -> None:
     owner = args.repository.split("/", 1)[0] if "/" in args.repository else meta_src.get("owner", "")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_out = args.manifest or (args.output_dir / "manifest.json")
+    manifest_out.parent.mkdir(parents=True, exist_ok=True)
 
     # 1. Copy standalone DLL asset
     dll_dest = args.output_dir / args.dll.name
@@ -111,11 +189,20 @@ def main() -> None:
     checksum = hashlib.md5(zip_path.read_bytes()).hexdigest()
     source_url = f"https://github.com/{args.repository}/releases/download/{args.tag}/{zip_name}"
 
-    # 3. Update Jellyfin plugin repository manifest.json
-    if args.manifest.is_file():
-        manifest_data = json.loads(args.manifest.read_text(encoding="utf-8"))
-    else:
-        manifest_data = []
+    # 3. Load previous release manifest (preserving prior versions), or template
+    manifest_data: list[dict] | None = None
+    if not args.skip_remote_manifest:
+        manifest_data = fetch_previous_release_manifest(
+            args.repository,
+            args.tag,
+            os.environ.get("GITHUB_TOKEN"),
+        )
+
+    if manifest_data is None:
+        if args.template_manifest.is_file():
+            manifest_data = json.loads(args.template_manifest.read_text(encoding="utf-8"))
+        else:
+            manifest_data = []
 
     plugin_entry = next(
         (item for item in manifest_data if item.get("guid", "").lower() == meta_src["guid"].lower()),
@@ -148,12 +235,15 @@ def main() -> None:
         "timestamp": timestamp,
     }
 
+    # Drop template placeholder "0.0.0.0" and deduplicate current version
     existing_versions = [
-        v for v in plugin_entry.get("versions", []) if v.get("version") != version
+        v
+        for v in plugin_entry.get("versions", [])
+        if v.get("version") not in (version, "0.0.0.0")
     ]
     plugin_entry["versions"] = [new_version_entry, *existing_versions]
 
-    args.manifest.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
+    manifest_out.write_text(json.dumps(manifest_data, indent=2) + "\n", encoding="utf-8")
 
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
@@ -161,6 +251,7 @@ def main() -> None:
             fh.write(f"version={version}\n")
             fh.write(f"dll_path={dll_dest.as_posix()}\n")
             fh.write(f"zip_path={zip_path.as_posix()}\n")
+            fh.write(f"manifest_path={manifest_out.as_posix()}\n")
 
 
 if __name__ == "__main__":

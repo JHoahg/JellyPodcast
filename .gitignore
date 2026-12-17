@@ -2,6 +2,7 @@ bin/
 obj/
 TestResults/
 CoverageReport/
+release-assets/
 *.user
 *.suo
 .vs/
