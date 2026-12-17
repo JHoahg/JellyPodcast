@@ -1,0 +1,16 @@
+name: Cleanup old workflow data
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  cleanup:
+    uses: kindermaenner/ci-templates/.github/workflows/common-github-cleanup.yml@1f9f8614ad6cd41f1298b8c95518173d49c314ce
+    with:
+      workflow-runs-retention-days: 7
+      artifacts-retention-days: 7
+    permissions:
+      actions: write
+      contents: read
