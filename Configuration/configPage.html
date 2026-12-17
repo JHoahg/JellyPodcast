@@ -41,6 +41,15 @@
                             <input id="maxEpisodesPerPodcast" name="maxEpisodesPerPodcast" type="number" is="emby-input" min="1" max="1000" />
                             <div class="fieldDescription">Maximum number of episodes to keep per podcast (default: 50)</div>
                         </div>
+
+                        <div class="selectContainer">
+                            <label for="episodeOrder">Episode Numbering Order:</label>
+                            <select id="episodeOrder" name="episodeOrder" is="emby-select">
+                                <option value="newestFirst">Newest First (Episode 1 = Newest)</option>
+                                <option value="oldestFirst">Chronological / Oldest First (Episode 1 = Oldest)</option>
+                            </select>
+                            <div class="fieldDescription">Controls how kept episodes are numbered (1..N). Always keeps the newest episodes up to Max Episodes Per Podcast.</div>
+                        </div>
                     </div>
 
                     <div class="verticalSection">
@@ -130,6 +139,7 @@
                     document.getElementById('preferredQuality').value = config.PreferredQuality || 'high';
                     document.getElementById('downloadThumbnails').checked = config.DownloadThumbnails !== false;
                     document.getElementById('maxEpisodesPerPodcast').value = config.MaxEpisodesPerPodcast || 50;
+                    document.getElementById('episodeOrder').value = config.EpisodeOrder || 'newestFirst';
                     document.getElementById('webPlayerCompatibilityMode').value = config.WebPlayerCompatibilityMode || 'auto';
                     document.getElementById('enableAutoCleanup').checked = config.EnableAutoCleanup || false;
                     document.getElementById('daysToKeepEpisodes').value = config.DaysToKeepEpisodes || 30;
@@ -153,6 +163,7 @@
                     config.PreferredQuality = document.getElementById('preferredQuality').value;
                     config.DownloadThumbnails = document.getElementById('downloadThumbnails').checked;
                     config.MaxEpisodesPerPodcast = parseInt(document.getElementById('maxEpisodesPerPodcast').value) || 50;
+                    config.EpisodeOrder = document.getElementById('episodeOrder').value || 'newestFirst';
                     config.WebPlayerCompatibilityMode = document.getElementById('webPlayerCompatibilityMode').value;
                     config.EnableAutoCleanup = document.getElementById('enableAutoCleanup').checked;
                     config.DaysToKeepEpisodes = parseInt(document.getElementById('daysToKeepEpisodes').value) || 30;
@@ -317,6 +328,31 @@
                 advancedContainer.appendChild(feedCleanupCheckbox);
                 advancedContainer.appendChild(feedRetentionContainer);
 
+                // Per-feed episode numbering order
+                var feedOrderContainer = document.createElement('div');
+                feedOrderContainer.className = 'selectContainer';
+                feedOrderContainer.style.marginTop = '0.5em';
+                var feedOrderLabel = document.createElement('label');
+                feedOrderLabel.textContent = 'Episode Numbering Order (leave default = use global setting):';
+                var feedOrderSelect = document.createElement('select');
+                feedOrderSelect.className = 'feedEpisodeOrder';
+                feedOrderSelect.setAttribute('is', 'emby-select');
+                var orderOptions = [
+                    { value: '', text: 'Use global setting' },
+                    { value: 'newestFirst', text: 'Newest First (Episode 1 = Newest)' },
+                    { value: 'oldestFirst', text: 'Chronological / Oldest First (Episode 1 = Oldest)' }
+                ];
+                orderOptions.forEach(function (optData) {
+                    var opt = document.createElement('option');
+                    opt.value = optData.value;
+                    opt.textContent = optData.text;
+                    feedOrderSelect.appendChild(opt);
+                });
+                feedOrderSelect.value = feed.EpisodeOrder || '';
+                feedOrderContainer.appendChild(feedOrderLabel);
+                feedOrderContainer.appendChild(feedOrderSelect);
+                advancedContainer.appendChild(feedOrderContainer);
+
                 // Toggle advanced settings
                 advancedToggle.addEventListener('click', function () {
                     var isVisible = advancedContainer.style.display !== 'none';
@@ -362,6 +398,7 @@
                     if (url) {
                         var daysValue = row.querySelector('.feedDaysToKeepEpisodes').value.trim();
                         var enableAutoCleanup = row.querySelector('.feedEnableAutoCleanup').checked;
+                        var episodeOrder = row.querySelector('.feedEpisodeOrder').value;
 
                         feeds.push({
                             Id: row.getAttribute('data-feed-id'),
@@ -369,7 +406,8 @@
                             CustomName: row.querySelector('.feedCustomName').value.trim(),
                             Enabled: row.querySelector('.feedEnabled').checked,
                             EnableAutoCleanup: enableAutoCleanup ? true : null,
-                            DaysToKeepEpisodes: daysValue ? parseInt(daysValue) : null
+                            DaysToKeepEpisodes: daysValue ? parseInt(daysValue) : null,
+                            EpisodeOrder: episodeOrder || null
                         });
                     }
                 });

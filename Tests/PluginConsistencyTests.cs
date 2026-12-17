@@ -44,6 +44,8 @@ public class PluginConsistencyTests
 
         Assert.Contains(".catch(", html);
         Assert.Contains("Dashboard.hideLoadingMsg()", html);
+        Assert.Contains("episodeOrder", html);
+        Assert.Contains("feedEpisodeOrder", html);
     }
 
     [Fact]
@@ -51,8 +53,10 @@ public class PluginConsistencyTests
     {
         var config = new PluginConfiguration();
         Assert.Equal("/config/data/podcasts", config.LibraryPath);
+        Assert.Equal("newestFirst", config.EpisodeOrder);
         Assert.Empty(config.PodcastFeeds);
 
+        config.EpisodeOrder = "oldestFirst";
         config.PodcastFeeds.Add(new PodcastFeed
         {
             Id = "feed-1",
@@ -60,7 +64,8 @@ public class PluginConsistencyTests
             CustomName = "Ernährungs-Docs",
             Enabled = true,
             EnableAutoCleanup = null,
-            DaysToKeepEpisodes = 14
+            DaysToKeepEpisodes = 14,
+            EpisodeOrder = "newestFirst"
         });
 
         var serializer = new XmlSerializer(typeof(PluginConfiguration));
@@ -70,11 +75,13 @@ public class PluginConsistencyTests
         using var reader = new StringReader(writer.ToString());
         var deserialized = Assert.IsType<PluginConfiguration>(serializer.Deserialize(reader));
 
+        Assert.Equal("oldestFirst", deserialized.EpisodeOrder);
         Assert.Single(deserialized.PodcastFeeds);
         Assert.Equal("feed-1", deserialized.PodcastFeeds[0].Id);
         Assert.Equal("Ernährungs-Docs", deserialized.PodcastFeeds[0].CustomName);
         Assert.True(deserialized.PodcastFeeds[0].Enabled);
         Assert.Null(deserialized.PodcastFeeds[0].EnableAutoCleanup);
         Assert.Equal(14, deserialized.PodcastFeeds[0].DaysToKeepEpisodes);
+        Assert.Equal("newestFirst", deserialized.PodcastFeeds[0].EpisodeOrder);
     }
 }

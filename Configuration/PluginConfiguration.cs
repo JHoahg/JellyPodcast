@@ -49,6 +49,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Options: "auto" (recommended), "alwaysOn", "alwaysOff"
     /// </summary>
     public string WebPlayerCompatibilityMode { get; set; } = "auto";
+
+    /// <summary>
+    /// Gets or sets the episode numbering order.
+    /// Options: "newestFirst" (default), "oldestFirst" (chronological)
+    /// </summary>
+    public string EpisodeOrder { get; set; } = "newestFirst";
 }
 
 /// <summary>
@@ -85,4 +91,10 @@ public class PodcastFeed
     /// Gets or sets the number of days to keep episodes for this feed (null = use global setting).
     /// </summary>
     public int? DaysToKeepEpisodes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the episode numbering order for this feed (null = use global setting).
+    /// Options: "newestFirst", "oldestFirst".
+    /// </summary>
+    public string? EpisodeOrder { get; set; }
 }

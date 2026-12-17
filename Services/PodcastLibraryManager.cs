@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using Jellyfin.Plugin.Podcast.Api;
 using Jellyfin.Plugin.Podcast.Configuration;
 using Microsoft.Extensions.Logging;
@@ -107,11 +110,11 @@ public class PodcastLibraryManager
         // Create tvshow.nfo for the podcast series
         CreatePodcastNfo(podcastDir, feedData, podcastName);
 
-        // Limit episodes if configured
-        var episodesToProcess = feedData.Episodes
-            .OrderByDescending(e => e.PubDate)
-            .Take(config.MaxEpisodesPerPodcast)
-            .ToList();
+        // Limit episodes if configured, then apply numbering order
+        var effectiveOrder = !string.IsNullOrWhiteSpace(feedConfig.EpisodeOrder)
+            ? feedConfig.EpisodeOrder
+            : config.EpisodeOrder;
+        var episodesToProcess = SelectAndOrderEpisodes(feedData.Episodes, config.MaxEpisodesPerPodcast, effectiveOrder);
 
         _logger.LogInformation("Creating files for {Count} episodes of {Podcast}", episodesToProcess.Count, podcastName);
 
@@ -181,17 +184,68 @@ public class PodcastLibraryManager
             _logger.LogDebug("Created .strm file: {Path} (Type: {Type}, Mode: {Mode})", strmPath, isVideo ? "Video" : "Audio", mode);
         }
 
-        // Create .nfo file
+        // Create or update .nfo file
         if (!File.Exists(nfoPath))
         {
             CreateEpisodeNfo(nfoPath, episode, episodeNumber);
             _logger.LogDebug("Created .nfo file: {Path}", nfoPath);
+        }
+        else
+        {
+            UpdateEpisodeNfoNumberIfChanged(nfoPath, episodeNumber);
         }
 
         // Download episode thumbnail
         if (config.DownloadThumbnails && !string.IsNullOrEmpty(episode.ImageUrl) && !File.Exists(thumbPath))
         {
             await DownloadImageAsync(episode.ImageUrl, thumbPath, cancellationToken);
+        }
+    }
+
+    internal static List<PodcastEpisode> SelectAndOrderEpisodes(
+        IEnumerable<PodcastEpisode> episodes,
+        int maxEpisodes,
+        string? episodeOrder)
+    {
+        var limit = Math.Max(0, maxEpisodes);
+        var selected = episodes
+            .OrderByDescending(e => e.PubDate)
+            .Take(limit)
+            .ToList();
+
+        if (string.Equals(episodeOrder, "oldestFirst", StringComparison.OrdinalIgnoreCase))
+        {
+            selected.Reverse();
+        }
+
+        return selected;
+    }
+
+    internal void UpdateEpisodeNfoNumberIfChanged(string nfoPath, int episodeNumber)
+    {
+        try
+        {
+            var doc = XDocument.Load(nfoPath);
+            var root = doc.Root;
+            if (root == null)
+            {
+                return;
+            }
+
+            var targetValue = episodeNumber.ToString(CultureInfo.InvariantCulture);
+            var episodeElement = root.Element("episode");
+            if (episodeElement != null && string.Equals(episodeElement.Value, targetValue, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            root.SetElementValue("episode", targetValue);
+            doc.Save(nfoPath);
+            _logger.LogDebug("Updated episode number to {EpisodeNumber} in .nfo file: {Path}", episodeNumber, nfoPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to update episode number in .nfo file: {Path}", nfoPath);
         }
     }
 
