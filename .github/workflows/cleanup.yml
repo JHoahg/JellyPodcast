@@ -7,7 +7,7 @@ on:
 
 jobs:
   cleanup:
-    uses: kindermaenner/ci-templates/.github/workflows/common-github-cleanup.yml@1f9f8614ad6cd41f1298b8c95518173d49c314ce
+    uses: kindermaenner/ci-templates/.github/workflows/common-github-cleanup.yml@main
     with:
       workflow-runs-retention-days: 7
       artifacts-retention-days: 7
