@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "677e8667-ef05-4d2a-88d0-3a920951ca8d",
+    "name": "Podcast",
+    "description": "Universal podcast support for Jellyfin via RSS/Atom feeds with automatic web player compatibility",
+    "overview": "Add any podcast to Jellyfin using RSS or Atom feeds. Automatically organizes podcasts as TV series with proper episode metadata. Features web player compatibility mode for smooth audio playback, Apple Podcasts URL support, and automatic episode refresh.",
+    "owner": "abraquax",
+    "category": "Metadata",
+    "versions": [
+      {
+        "version": "1.0.1.0",
+        "changelog": "## 1.0.0\n- Initial release\n- RSS 2.0 and Atom feed support with iTunes extensions\n- Apple Podcasts URL auto-resolution to RSS feeds\n- Automatic episode refresh every 2 hours\n- Web player compatibility mode (Auto/Always On/Always Off)\n- Audio wrapping in WebM video for web player support\n- Season 1 folder organization for proper TV show recognition\n- Thumbnail downloads with episode-specific images\n- NFO metadata generation with season/episode tags\n- Auto-cleanup of old episodes with configurable retention\n- Configurable episode limits per podcast\n- Manual cleanup button for episode management\n- Support for both audio and video podcasts",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/abraquax/JellyPodcast/releases/download/v1.0.1/Jellyfin.Plugin.Podcast_1.0.1.0.zip",
+        "checksum": "8c612b4b00850a978d9463127ef2af6d",
+        "timestamp": "2026-12-17T12:25:52Z"
+      }
+    ]
+  }
+]
