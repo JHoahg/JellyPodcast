@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
@@ -80,7 +82,7 @@ public class PodcastLibraryManager
         _logger.LogInformation("Podcast library refresh completed");
     }
 
-    private async Task ProcessPodcastFeedAsync(
+    internal async Task ProcessPodcastFeedAsync(
         PodcastFeed feedConfig,
         string libraryPath,
         PluginConfiguration config,
@@ -145,7 +147,7 @@ public class PodcastLibraryManager
         }
     }
 
-    private async Task CreateEpisodeFilesAsync(
+    internal async Task CreateEpisodeFilesAsync(
         string podcastDir,
         PodcastEpisode episode,
         int episodeNumber,
@@ -185,14 +187,15 @@ public class PodcastLibraryManager
         }
 
         // Create or update .nfo file
+        var formattedDescription = FormatDescription(episode.Description, config.DescriptionTruncationMode, config.MaxDescriptionLength);
         if (!File.Exists(nfoPath))
         {
-            CreateEpisodeNfo(nfoPath, episode, episodeNumber);
+            CreateEpisodeNfo(nfoPath, episode, episodeNumber, formattedDescription);
             _logger.LogDebug("Created .nfo file: {Path}", nfoPath);
         }
         else
         {
-            UpdateEpisodeNfoNumberIfChanged(nfoPath, episodeNumber);
+            UpdateEpisodeNfoIfChanged(nfoPath, episodeNumber, formattedDescription);
         }
 
         // Download episode thumbnail
@@ -221,7 +224,77 @@ public class PodcastLibraryManager
         return selected;
     }
 
-    internal void UpdateEpisodeNfoNumberIfChanged(string nfoPath, int episodeNumber)
+    internal static string FormatDescription(string? rawDescription, string? truncationMode, int maxDescriptionLength)
+    {
+        var text = rawDescription ?? string.Empty;
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        if (string.IsNullOrWhiteSpace(truncationMode) ||
+            string.Equals(truncationMode, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return text;
+        }
+
+        var cleaned = CleanHtmlText(text);
+
+        if (string.Equals(truncationMode, "firstParagraph", StringComparison.OrdinalIgnoreCase))
+        {
+            var paragraphs = cleaned.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return paragraphs.Length > 0 ? paragraphs[0] : string.Empty;
+        }
+
+        if (string.Equals(truncationMode, "maxLength", StringComparison.OrdinalIgnoreCase) && maxDescriptionLength > 0)
+        {
+            if (cleaned.Length <= maxDescriptionLength)
+            {
+                return cleaned;
+            }
+
+            var cut = cleaned.Substring(0, maxDescriptionLength);
+            var lastSpace = cut.LastIndexOfAny(new[] { ' ', '\n', '\t' });
+            if (lastSpace >= maxDescriptionLength / 2)
+            {
+                cut = cut.Substring(0, lastSpace);
+            }
+
+            return cut.TrimEnd() + "...";
+        }
+
+        return cleaned;
+    }
+
+    internal static string CleanHtmlText(string input)
+    {
+        var text = input.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+        // Convert paragraph/block breaks to double newlines
+        text = Regex.Replace(
+            text,
+            @"(?:<br\s*/?>\s*){2,}|</(?:p|div|li|h[1-6]|blockquote)>|<hr\s*/?>",
+            "\n\n",
+            RegexOptions.IgnoreCase);
+
+        // Convert single <br> to single newline
+        text = Regex.Replace(text, @"<br\s*/?>", "\n", RegexOptions.IgnoreCase);
+
+        // Strip common HTML tags without eating literal text like "<One>"
+        text = Regex.Replace(
+            text,
+            @"</?(?:p|div|span|a|ul|ol|li|strong|b|em|i|u|s|h[1-6]|img|blockquote|pre|code|table|tr|td|th|thead|tbody)\b[^>]*>",
+            string.Empty,
+            RegexOptions.IgnoreCase);
+
+        text = WebUtility.HtmlDecode(text);
+        text = Regex.Replace(text, @"[ \t]+\n", "\n");
+        text = Regex.Replace(text, @"\n{3,}", "\n\n");
+
+        return text.Trim();
+    }
+
+    internal void UpdateEpisodeNfoIfChanged(string nfoPath, int episodeNumber, string? expectedPlot = null)
     {
         try
         {
@@ -232,20 +305,37 @@ public class PodcastLibraryManager
                 return;
             }
 
-            var targetValue = episodeNumber.ToString(CultureInfo.InvariantCulture);
+            var changed = false;
+
+            var targetEpisode = episodeNumber.ToString(CultureInfo.InvariantCulture);
             var episodeElement = root.Element("episode");
-            if (episodeElement != null && string.Equals(episodeElement.Value, targetValue, StringComparison.Ordinal))
+            if (episodeElement == null || !string.Equals(episodeElement.Value, targetEpisode, StringComparison.Ordinal))
+            {
+                root.SetElementValue("episode", targetEpisode);
+                changed = true;
+            }
+
+            if (expectedPlot != null)
+            {
+                var plotElement = root.Element("plot");
+                if (plotElement == null || !string.Equals(plotElement.Value, expectedPlot, StringComparison.Ordinal))
+                {
+                    root.SetElementValue("plot", expectedPlot);
+                    changed = true;
+                }
+            }
+
+            if (!changed)
             {
                 return;
             }
 
-            root.SetElementValue("episode", targetValue);
             doc.Save(nfoPath);
-            _logger.LogDebug("Updated episode number to {EpisodeNumber} in .nfo file: {Path}", episodeNumber, nfoPath);
+            _logger.LogDebug("Updated .nfo file: {Path}", nfoPath);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to update episode number in .nfo file: {Path}", nfoPath);
+            _logger.LogWarning(ex, "Failed to update .nfo file: {Path}", nfoPath);
         }
     }
 
@@ -274,13 +364,13 @@ public class PodcastLibraryManager
         _logger.LogDebug("Created podcast NFO: {Path}", nfoPath);
     }
 
-    private void CreateEpisodeNfo(string nfoPath, PodcastEpisode episode, int episodeNumber)
+    private void CreateEpisodeNfo(string nfoPath, PodcastEpisode episode, int episodeNumber, string description)
     {
         var nfo = new StringBuilder();
         nfo.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
         nfo.AppendLine("<episodedetails>");
         nfo.AppendLine($"  <title>{System.Security.SecurityElement.Escape(episode.Title)}</title>");
-        nfo.AppendLine($"  <plot>{System.Security.SecurityElement.Escape(episode.Description)}</plot>");
+        nfo.AppendLine($"  <plot>{System.Security.SecurityElement.Escape(description)}</plot>");
         nfo.AppendLine("  <season>1</season>");
         nfo.AppendLine($"  <episode>{episodeNumber}</episode>");
 
@@ -328,7 +418,7 @@ public class PodcastLibraryManager
         }
     }
 
-    private void CleanupOldEpisodesForFeed(string podcastDir, string podcastName, int daysToKeep)
+    internal void CleanupOldEpisodesForFeed(string podcastDir, string podcastName, int daysToKeep)
     {
         _logger.LogInformation("Starting cleanup of episodes older than {Days} days for {Podcast}", daysToKeep, podcastName);
 
@@ -439,7 +529,7 @@ public class PodcastLibraryManager
         }
     }
 
-    private string GetStrmContent(string episodePath, string audioUrl, PluginConfiguration config)
+    internal static string GetStrmContent(string episodePath, string audioUrl, PluginConfiguration config)
     {
         // Check if this is a video file - videos don't need wrapping
         var isVideo = IsVideoFile(audioUrl);
@@ -470,13 +560,13 @@ public class PodcastLibraryManager
         return audioUrl;
     }
 
-    private bool IsVideoFile(string url)
+    internal static bool IsVideoFile(string url)
     {
         var videoExtensions = new[] { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".m4v", ".mpg", ".mpeg" };
         return videoExtensions.Any(ext => url.Contains(ext, StringComparison.OrdinalIgnoreCase));
     }
 
-    private string SanitizeFileName(string fileName)
+    internal static string SanitizeFileName(string fileName)
     {
         var invalid = Path.GetInvalidFileNameChars();
         var sanitized = new string(fileName.Select(c => invalid.Contains(c) ? '_' : c).ToArray());

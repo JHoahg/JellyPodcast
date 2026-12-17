@@ -55,6 +55,17 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Options: "newestFirst" (default), "oldestFirst" (chronological)
     /// </summary>
     public string EpisodeOrder { get; set; } = "newestFirst";
+
+    /// <summary>
+    /// Gets or sets the episode description truncation mode.
+    /// Options: "none" (default, opt-in), "firstParagraph", "maxLength"
+    /// </summary>
+    public string DescriptionTruncationMode { get; set; } = "none";
+
+    /// <summary>
+    /// Gets or sets the maximum description length in characters when DescriptionTruncationMode is "maxLength".
+    /// </summary>
+    public int MaxDescriptionLength { get; set; } = 300;
 }
 
 /// <summary>

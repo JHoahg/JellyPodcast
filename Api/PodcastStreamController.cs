@@ -63,22 +63,7 @@ namespace Jellyfin.Plugin.Podcast.Api
                 _logger.LogInformation("Wrapping audio in video. Audio URL: {Url}", audioUrl);
 
                 // Find the thumbnail image
-                var thumbnailFile = Directory.GetFiles(episodePath, "*-thumb.jpg").FirstOrDefault()
-                                 ?? Directory.GetFiles(episodePath, "*.jpg").FirstOrDefault();
-
-                if (thumbnailFile == null)
-                {
-                    // Try parent directory for podcast artwork
-                    var parentDir = Directory.GetParent(episodePath)?.Parent?.FullName;
-                    if (parentDir != null)
-                    {
-                        thumbnailFile = Path.Combine(parentDir, "folder.jpg");
-                        if (!System.IO.File.Exists(thumbnailFile))
-                        {
-                            thumbnailFile = null;
-                        }
-                    }
-                }
+                var thumbnailFile = FindThumbnailFile(episodePath);
 
                 if (thumbnailFile == null)
                 {
@@ -146,7 +131,31 @@ namespace Jellyfin.Plugin.Podcast.Api
             }
         }
 
-        private string DecodeEpisodeId(string episodeId)
+        internal static string? FindThumbnailFile(string episodePath)
+        {
+            var thumbnailFile = Directory.GetFiles(episodePath, "*-thumb.jpg").FirstOrDefault()
+                             ?? Directory.GetFiles(episodePath, "*.jpg").FirstOrDefault();
+
+            if (thumbnailFile != null)
+            {
+                return thumbnailFile;
+            }
+
+            // Try podcast directory (parent of Season folder) for podcast artwork
+            var podcastDir = Directory.GetParent(episodePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
+            if (podcastDir != null)
+            {
+                var folderArt = Path.Combine(podcastDir, "folder.jpg");
+                if (System.IO.File.Exists(folderArt))
+                {
+                    return folderArt;
+                }
+            }
+
+            return null;
+        }
+
+        internal static string DecodeEpisodeId(string episodeId)
         {
             try
             {
@@ -181,7 +190,7 @@ namespace Jellyfin.Plugin.Podcast.Api
             return "ffmpeg"; // Fallback to PATH
         }
 
-        private string BuildFfmpegArguments(string imagePath, string audioUrl)
+        internal static string BuildFfmpegArguments(string imagePath, string audioUrl)
         {
             // Build ffmpeg command to wrap audio in video with static image
             // WebM format is used for optimal streaming compatibility:

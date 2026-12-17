@@ -46,6 +46,8 @@ public class PluginConsistencyTests
         Assert.Contains("Dashboard.hideLoadingMsg()", html);
         Assert.Contains("episodeOrder", html);
         Assert.Contains("feedEpisodeOrder", html);
+        Assert.Contains("descriptionTruncationMode", html);
+        Assert.Contains("maxDescriptionLength", html);
     }
 
     [Fact]
@@ -54,9 +56,13 @@ public class PluginConsistencyTests
         var config = new PluginConfiguration();
         Assert.Equal("/config/data/podcasts", config.LibraryPath);
         Assert.Equal("newestFirst", config.EpisodeOrder);
+        Assert.Equal("none", config.DescriptionTruncationMode);
+        Assert.Equal(300, config.MaxDescriptionLength);
         Assert.Empty(config.PodcastFeeds);
 
         config.EpisodeOrder = "oldestFirst";
+        config.DescriptionTruncationMode = "firstParagraph";
+        config.MaxDescriptionLength = 250;
         config.PodcastFeeds.Add(new PodcastFeed
         {
             Id = "feed-1",
@@ -76,6 +82,8 @@ public class PluginConsistencyTests
         var deserialized = Assert.IsType<PluginConfiguration>(serializer.Deserialize(reader));
 
         Assert.Equal("oldestFirst", deserialized.EpisodeOrder);
+        Assert.Equal("firstParagraph", deserialized.DescriptionTruncationMode);
+        Assert.Equal(250, deserialized.MaxDescriptionLength);
         Assert.Single(deserialized.PodcastFeeds);
         Assert.Equal("feed-1", deserialized.PodcastFeeds[0].Id);
         Assert.Equal("Ernährungs-Docs", deserialized.PodcastFeeds[0].CustomName);

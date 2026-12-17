@@ -170,6 +170,60 @@ public class PodcastFeedParserTests
         Assert.Null(await parser.ParseFeedAsync("https://example.com/missing.xml", CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("podcasts.apple.com/de/podcast/test/id1665195167")]
+    [InlineData("https://podcasts.apple.com/de/podcast/test/id1665195167?i=10006789")]
+    public async Task ParseFeedAsync_AppleUrlWithoutSchemeOrWithEpisodeParam_ResolvesFeed(string input)
+    {
+        var appleHtml = """<html><script>{"feedUrl":"https:\/\/example.com\/from-html.xml"}</script></html>""";
+
+        var handler = new StubHttpMessageHandler(new Dictionary<string, (HttpStatusCode, string)>
+        {
+            // Malformed lookup JSON forces fallback to Apple HTML scraping
+            ["https://itunes.apple.com/lookup?id=1665195167&entity=podcast"] = (HttpStatusCode.OK, "{broken json"),
+            ["https://podcasts.apple.com/de/podcast/test/id1665195167"] = (HttpStatusCode.OK, appleHtml),
+            ["https://podcasts.apple.com/de/podcast/test/id1665195167?i=10006789"] = (HttpStatusCode.OK, appleHtml),
+            ["https://example.com/from-html.xml"] = (HttpStatusCode.OK, SampleRssFeed)
+        });
+
+        var parser = CreateParser(handler);
+        var result = await parser.ParseFeedAsync(input, CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("Test Podcast", result.Title);
+    }
+
+    [Fact]
+    public async Task ParseFeedAsync_RssWithMissingOptionalMetadata_HandlesGracefully()
+    {
+        const string minimalRss = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0">
+              <channel>
+                <item>
+                  <enclosure url="https://example.com/minimal.mp3" length="unknown" />
+                </item>
+              </channel>
+            </rss>
+            """;
+
+        var handler = new StubHttpMessageHandler(new Dictionary<string, (HttpStatusCode, string)>
+        {
+            ["https://example.com/minimal.xml"] = (HttpStatusCode.OK, minimalRss)
+        });
+
+        var parser = CreateParser(handler);
+        var result = await parser.ParseFeedAsync("https://example.com/minimal.xml", CancellationToken.None);
+
+        Assert.NotNull(result);
+        Assert.Equal("Unknown Podcast", result.Title);
+        Assert.Single(result.Episodes);
+        Assert.Equal("Untitled Episode", result.Episodes[0].Title);
+        Assert.Equal(DateTime.MinValue, result.Episodes[0].PubDate);
+        Assert.Equal(TimeSpan.Zero, result.Episodes[0].Duration);
+        Assert.Equal(0, result.Episodes[0].MediaLength);
+    }
+
     private static PodcastFeedParser CreateParser(StubHttpMessageHandler handler)
     {
         return new PodcastFeedParser(new StubHttpClientFactory(handler), NullLogger<PodcastFeedParser>.Instance);

@@ -50,6 +50,22 @@
                             </select>
                             <div class="fieldDescription">Controls how kept episodes are numbered (1..N). Always keeps the newest episodes up to Max Episodes Per Podcast.</div>
                         </div>
+
+                        <div class="selectContainer">
+                            <label for="descriptionTruncationMode">Episode Description Length:</label>
+                            <select id="descriptionTruncationMode" name="descriptionTruncationMode" is="emby-select">
+                                <option value="none">Full Description (Default)</option>
+                                <option value="firstParagraph">First Paragraph Only</option>
+                                <option value="maxLength">Truncate to Max Length</option>
+                            </select>
+                            <div class="fieldDescription">Optionally shorten long podcast show-notes in episode NFOs for better readability on mobile clients.</div>
+                        </div>
+
+                        <div class="inputContainer">
+                            <label for="maxDescriptionLength">Max Description Length (characters):</label>
+                            <input id="maxDescriptionLength" name="maxDescriptionLength" type="number" is="emby-input" min="50" max="5000" />
+                            <div class="fieldDescription">Maximum characters used when "Truncate to Max Length" is selected (default: 300)</div>
+                        </div>
                     </div>
 
                     <div class="verticalSection">
@@ -140,6 +156,8 @@
                     document.getElementById('downloadThumbnails').checked = config.DownloadThumbnails !== false;
                     document.getElementById('maxEpisodesPerPodcast').value = config.MaxEpisodesPerPodcast || 50;
                     document.getElementById('episodeOrder').value = config.EpisodeOrder || 'newestFirst';
+                    document.getElementById('descriptionTruncationMode').value = config.DescriptionTruncationMode || 'none';
+                    document.getElementById('maxDescriptionLength').value = config.MaxDescriptionLength || 300;
                     document.getElementById('webPlayerCompatibilityMode').value = config.WebPlayerCompatibilityMode || 'auto';
                     document.getElementById('enableAutoCleanup').checked = config.EnableAutoCleanup || false;
                     document.getElementById('daysToKeepEpisodes').value = config.DaysToKeepEpisodes || 30;
@@ -164,6 +182,8 @@
                     config.DownloadThumbnails = document.getElementById('downloadThumbnails').checked;
                     config.MaxEpisodesPerPodcast = parseInt(document.getElementById('maxEpisodesPerPodcast').value) || 50;
                     config.EpisodeOrder = document.getElementById('episodeOrder').value || 'newestFirst';
+                    config.DescriptionTruncationMode = document.getElementById('descriptionTruncationMode').value || 'none';
+                    config.MaxDescriptionLength = parseInt(document.getElementById('maxDescriptionLength').value) || 300;
                     config.WebPlayerCompatibilityMode = document.getElementById('webPlayerCompatibilityMode').value;
                     config.EnableAutoCleanup = document.getElementById('enableAutoCleanup').checked;
                     config.DaysToKeepEpisodes = parseInt(document.getElementById('daysToKeepEpisodes').value) || 30;

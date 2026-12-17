@@ -51,31 +51,7 @@ namespace Jellyfin.Plugin.Podcast.Api
                     return NotFound("Library path not found");
                 }
 
-                int filesDeleted = 0;
-
-                // Iterate through all podcast folders
-                var podcastDirs = Directory.GetDirectories(libraryPath);
-                foreach (var podcastDir in podcastDirs)
-                {
-                    // Find Season folders
-                    var seasonDirs = Directory.GetDirectories(podcastDir, "Season *");
-                    foreach (var seasonDir in seasonDirs)
-                    {
-                        // Delete episode files (.strm, .nfo, .audiourl, -thumb.jpg)
-                        var files = Directory.GetFiles(seasonDir);
-                        foreach (var file in files)
-                        {
-                            var fileName = Path.GetFileName(file);
-                            // Keep only tvshow.nfo and folder.jpg (though they shouldn't be in Season folders)
-                            if (fileName != "tvshow.nfo" && fileName != "folder.jpg")
-                            {
-                                System.IO.File.Delete(file);
-                                filesDeleted++;
-                                _logger.LogDebug("Deleted: {File}", file);
-                            }
-                        }
-                    }
-                }
+                int filesDeleted = CleanupLibraryDirectory(libraryPath, _logger);
 
                 _logger.LogInformation("Cleanup completed. Deleted {Count} files", filesDeleted);
                 return Ok(new { FilesDeleted = filesDeleted });
@@ -85,6 +61,37 @@ namespace Jellyfin.Plugin.Podcast.Api
                 _logger.LogError(ex, "Error during cleanup");
                 return StatusCode(500, "Cleanup failed");
             }
+        }
+
+        internal static int CleanupLibraryDirectory(string libraryPath, ILogger logger)
+        {
+            int filesDeleted = 0;
+
+            // Iterate through all podcast folders
+            var podcastDirs = Directory.GetDirectories(libraryPath);
+            foreach (var podcastDir in podcastDirs)
+            {
+                // Find Season folders
+                var seasonDirs = Directory.GetDirectories(podcastDir, "Season *");
+                foreach (var seasonDir in seasonDirs)
+                {
+                    // Delete episode files (.strm, .nfo, .audiourl, -thumb.jpg)
+                    var files = Directory.GetFiles(seasonDir);
+                    foreach (var file in files)
+                    {
+                        var fileName = Path.GetFileName(file);
+                        // Keep only tvshow.nfo and folder.jpg (though they shouldn't be in Season folders)
+                        if (fileName != "tvshow.nfo" && fileName != "folder.jpg")
+                        {
+                            System.IO.File.Delete(file);
+                            filesDeleted++;
+                            logger.LogDebug("Deleted: {File}", file);
+                        }
+                    }
+                }
+            }
+
+            return filesDeleted;
         }
     }
 }
