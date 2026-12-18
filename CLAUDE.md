@@ -367,7 +367,7 @@ The plugin automatically detects the client type and adapts playback accordingly
 ### How It Works
 
 1. For all audio podcasts, creates `.audiourl` files containing the original audio URL
-2. `.strm` files point to `http://localhost:8096/Podcast/Stream/{episodeId}` (controller endpoint)
+2. `.strm` files point to `http://localhost:8096/Podcast/Stream/{episodeId}`; the URL-safe Base64 episode ID identifies that episode's `.audiourl` file
 3. `PodcastStreamController` receives playback requests and:
    - Parses `Authorization` header to extract client information (`Client="Jellyfin Web"` vs `Client="Android"`, etc.)
    - **If web client**: Wraps audio in WebM with VP8/Opus codecs

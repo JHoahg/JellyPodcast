@@ -167,23 +167,23 @@ public class PodcastLibraryManager
         var strmPath = Path.Combine(seasonDir, $"{baseFileName}.strm");
         var nfoPath = Path.Combine(seasonDir, $"{baseFileName}.nfo");
         var thumbPath = Path.Combine(seasonDir, $"{baseFileName}-thumb.jpg");
+        var isVideo = IsVideoFile(episode.MediaUrl);
+        var mode = config.WebPlayerCompatibilityMode ?? "auto";
 
-        // Create .strm file
-        if (!File.Exists(strmPath))
+        if (!isVideo && (mode == "alwaysOn" || mode == "auto"))
         {
-            var isVideo = IsVideoFile(episode.MediaUrl);
-            var mode = config.WebPlayerCompatibilityMode ?? "auto";
-
-            // For audio files, create .audiourl file if using controller (alwaysOn or auto mode)
-            if (!isVideo && (mode == "alwaysOn" || mode == "auto"))
+            var audioUrlPath = Path.Combine(seasonDir, $"{baseFileName}.audiourl");
+            if (!File.Exists(audioUrlPath) || await File.ReadAllTextAsync(audioUrlPath, cancellationToken) != episode.MediaUrl)
             {
-                var audioUrlPath = Path.Combine(seasonDir, $"{baseFileName}.audiourl");
                 await File.WriteAllTextAsync(audioUrlPath, episode.MediaUrl, cancellationToken);
             }
+        }
 
-            var strmContent = GetStrmContent(seasonDir, episode.MediaUrl, config);
+        var strmContent = GetStrmContent(Path.Combine(seasonDir, $"{baseFileName}.audiourl"), episode.MediaUrl, config);
+        if (!File.Exists(strmPath) || await File.ReadAllTextAsync(strmPath, cancellationToken) != strmContent)
+        {
             await File.WriteAllTextAsync(strmPath, strmContent, cancellationToken);
-            _logger.LogDebug("Created .strm file: {Path} (Type: {Type}, Mode: {Mode})", strmPath, isVideo ? "Video" : "Audio", mode);
+            _logger.LogDebug("Updated .strm file: {Path} (Type: {Type}, Mode: {Mode})", strmPath, isVideo ? "Video" : "Audio", mode);
         }
 
         // Create or update .nfo file
@@ -529,7 +529,7 @@ public class PodcastLibraryManager
         }
     }
 
-    internal static string GetStrmContent(string episodePath, string audioUrl, PluginConfiguration config)
+    internal static string GetStrmContent(string audioUrlPath, string audioUrl, PluginConfiguration config)
     {
         // Check if this is a video file - videos don't need wrapping
         var isVideo = IsVideoFile(audioUrl);
@@ -552,7 +552,10 @@ public class PodcastLibraryManager
         if (mode == "alwaysOn" || mode == "auto")
         {
             // Route through controller for WebM wrapping
-            var episodeId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(episodePath));
+            var episodeId = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(audioUrlPath))
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
             return $"http://localhost:8096/Podcast/Stream/{episodeId}";
         }
 

@@ -74,14 +74,15 @@ public class PodcastControllersTests
         {
             var seasonDir = Path.Combine(tempDir.FullName, "Podcast", "Season 1");
             Directory.CreateDirectory(seasonDir);
-            var seasonId = Convert.ToBase64String(Encoding.UTF8.GetBytes(seasonDir));
+            var audioUrlPath = Path.Combine(seasonDir, "ep.audiourl");
+            var audioUrlId = Convert.ToBase64String(Encoding.UTF8.GetBytes(audioUrlPath));
 
             // Directory exists but no .audiourl -> 404
-            Assert.IsType<NotFoundObjectResult>(await controller.StreamEpisode(seasonId));
+            Assert.IsType<NotFoundObjectResult>(await controller.StreamEpisode(audioUrlId));
 
             // .audiourl exists but no artwork -> 404
-            await File.WriteAllTextAsync(Path.Combine(seasonDir, "ep.audiourl"), "https://cdn.example.com/ep.mp3");
-            Assert.IsType<NotFoundObjectResult>(await controller.StreamEpisode(seasonId));
+            await File.WriteAllTextAsync(audioUrlPath, "https://cdn.example.com/ep.mp3");
+            Assert.IsType<NotFoundObjectResult>(await controller.StreamEpisode(audioUrlId));
         }
         finally
         {
@@ -102,17 +103,13 @@ public class PodcastControllersTests
             // 1. Podcast folder.jpg fallback
             var folderArt = Path.Combine(podcastDir, "folder.jpg");
             File.WriteAllText(folderArt, "folder");
-            Assert.Equal(folderArt, PodcastStreamController.FindThumbnailFile(seasonDir));
+            var audioUrlPath = Path.Combine(seasonDir, "2026-12-01 - episode.audiourl");
+            Assert.Equal(folderArt, PodcastStreamController.FindThumbnailFile(audioUrlPath));
 
-            // 2. Any .jpg in Season dir overrides folder.jpg
-            var anyJpg = Path.Combine(seasonDir, "other.jpg");
-            File.WriteAllText(anyJpg, "other");
-            Assert.Equal(anyJpg, PodcastStreamController.FindThumbnailFile(seasonDir));
-
-            // 3. *-thumb.jpg takes highest priority
-            var episodeThumb = Path.Combine(seasonDir, "2026-12-01 - ep-thumb.jpg");
+            // Episode-specific artwork takes priority over podcast artwork
+            var episodeThumb = Path.Combine(seasonDir, "2026-12-01 - episode-thumb.jpg");
             File.WriteAllText(episodeThumb, "thumb");
-            Assert.Equal(episodeThumb, PodcastStreamController.FindThumbnailFile(seasonDir));
+            Assert.Equal(episodeThumb, PodcastStreamController.FindThumbnailFile(audioUrlPath));
         }
         finally
         {
@@ -127,6 +124,13 @@ public class PodcastControllersTests
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(path));
 
         Assert.Equal(path, PodcastStreamController.DecodeEpisodeId(encoded));
+
+        var unicodePath = "/config/data/podcasts/Ernährungs-Docs/Season 1/Episode.audiourl";
+        var urlSafeEncoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(unicodePath))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        Assert.Equal(unicodePath, PodcastStreamController.DecodeEpisodeId(urlSafeEncoded));
 
         var args = PodcastStreamController.BuildFfmpegArguments("/tmp/thumb.jpg", "https://cdn.example.com/ep.mp3");
         Assert.Contains("-i \"/tmp/thumb.jpg\"", args);

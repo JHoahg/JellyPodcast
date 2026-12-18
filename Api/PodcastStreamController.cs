@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -38,32 +37,24 @@ namespace Jellyfin.Plugin.Podcast.Api
             {
                 _logger.LogInformation("Streaming request for episode ID: {EpisodeId}", episodeId);
 
-                // Decode episode ID to get the episode directory path
-                var episodePath = DecodeEpisodeId(episodeId);
+                // Decode episode ID to get the episode-specific audio URL file
+                var audioUrlPath = DecodeEpisodeId(episodeId);
 
-                if (!Directory.Exists(episodePath))
+                if (!System.IO.File.Exists(audioUrlPath))
                 {
-                    _logger.LogError("Episode directory not found: {Path}", episodePath);
+                    _logger.LogError("Episode audio URL file not found: {Path}", audioUrlPath);
                     return NotFound("Episode not found");
                 }
 
-                // Find the .audiourl file to get the original audio URL
-                var audioUrlFile = Directory.GetFiles(episodePath, "*.audiourl").FirstOrDefault();
-                if (audioUrlFile == null)
-                {
-                    _logger.LogError("No .audiourl file found in directory: {Path}", episodePath);
-                    return NotFound("Episode audio URL not found");
-                }
-
                 // Read the audio URL from .audiourl file
-                var audioUrl = await System.IO.File.ReadAllTextAsync(audioUrlFile);
+                var audioUrl = await System.IO.File.ReadAllTextAsync(audioUrlPath);
                 audioUrl = audioUrl.Trim();
 
                 // Wrap audio in WebM video for all clients
                 _logger.LogInformation("Wrapping audio in video. Audio URL: {Url}", audioUrl);
 
                 // Find the thumbnail image
-                var thumbnailFile = FindThumbnailFile(episodePath);
+                var thumbnailFile = FindThumbnailFile(audioUrlPath);
 
                 if (thumbnailFile == null)
                 {
@@ -131,18 +122,23 @@ namespace Jellyfin.Plugin.Podcast.Api
             }
         }
 
-        internal static string? FindThumbnailFile(string episodePath)
+        internal static string? FindThumbnailFile(string audioUrlPath)
         {
-            var thumbnailFile = Directory.GetFiles(episodePath, "*-thumb.jpg").FirstOrDefault()
-                             ?? Directory.GetFiles(episodePath, "*.jpg").FirstOrDefault();
-
-            if (thumbnailFile != null)
+            var episodeDirectory = Path.GetDirectoryName(audioUrlPath);
+            if (episodeDirectory == null)
             {
-                return thumbnailFile;
+                return null;
+            }
+
+            var episodeName = Path.GetFileNameWithoutExtension(audioUrlPath);
+            var episodeThumbnail = Path.Combine(episodeDirectory, $"{episodeName}-thumb.jpg");
+            if (System.IO.File.Exists(episodeThumbnail))
+            {
+                return episodeThumbnail;
             }
 
             // Try podcast directory (parent of Season folder) for podcast artwork
-            var podcastDir = Directory.GetParent(episodePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
+            var podcastDir = Directory.GetParent(episodeDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
             if (podcastDir != null)
             {
                 var folderArt = Path.Combine(podcastDir, "folder.jpg");
@@ -159,7 +155,14 @@ namespace Jellyfin.Plugin.Podcast.Api
         {
             try
             {
-                var bytes = Convert.FromBase64String(episodeId);
+                var base64 = episodeId.Replace('-', '+').Replace('_', '/');
+                base64 += base64.Length % 4 switch
+                {
+                    2 => "==",
+                    3 => "=",
+                    _ => string.Empty
+                };
+                var bytes = Convert.FromBase64String(base64);
                 return System.Text.Encoding.UTF8.GetString(bytes);
             }
             catch

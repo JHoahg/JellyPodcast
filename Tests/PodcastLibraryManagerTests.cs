@@ -61,14 +61,17 @@ public class PodcastLibraryManagerTests
     [InlineData("alwaysOn", "https://cdn.example.com/video.M4V", false)]
     public void GetStrmContent_RespectsCompatibilityModeAndMediaType(string mode, string mediaUrl, bool expectProxyUrl)
     {
-        var seasonDir = "/config/data/podcasts/Show/Season 1";
+        var audioUrlPath = "/config/data/podcasts/Show/Season 1/Episode.audiourl";
         var config = new PluginConfiguration { WebPlayerCompatibilityMode = mode };
 
-        var strmContent = PodcastLibraryManager.GetStrmContent(seasonDir, mediaUrl, config);
+        var strmContent = PodcastLibraryManager.GetStrmContent(audioUrlPath, mediaUrl, config);
 
         if (expectProxyUrl)
         {
-            var expectedId = Convert.ToBase64String(Encoding.UTF8.GetBytes(seasonDir));
+            var expectedId = Convert.ToBase64String(Encoding.UTF8.GetBytes(audioUrlPath))
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
             Assert.Equal($"http://localhost:8096/Podcast/Stream/{expectedId}", strmContent);
         }
         else
@@ -132,7 +135,12 @@ public class PodcastLibraryManagerTests
             Assert.True(File.Exists(audioStrm));
             Assert.True(File.Exists(audioUrlFile));
             Assert.True(File.Exists(audioNfo));
-            Assert.StartsWith("http://localhost:8096/Podcast/Stream/", await File.ReadAllTextAsync(audioStrm));
+            var expectedAudioUrlPath = Path.Combine(seasonDir, "2026-12-01 - Audio Ep.audiourl");
+            var expectedAudioUrlId = Convert.ToBase64String(Encoding.UTF8.GetBytes(expectedAudioUrlPath))
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+            Assert.Equal($"http://localhost:8096/Podcast/Stream/{expectedAudioUrlId}", await File.ReadAllTextAsync(audioStrm));
             Assert.Equal("https://cdn.example.com/audio.mp3", await File.ReadAllTextAsync(audioUrlFile));
 
             // Video episode -> direct URL in .strm and no .audiourl
@@ -151,6 +159,43 @@ public class PodcastLibraryManagerTests
             Assert.True(File.Exists(videoStrm));
             Assert.False(File.Exists(videoUrlFile));
             Assert.Equal("https://cdn.example.com/video.mp4", await File.ReadAllTextAsync(videoStrm));
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CreateEpisodeFilesAsync_UpdatesExistingProxyStrmWithEpisodeSpecificPath()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("jellypodcast-existing-strm-test");
+        try
+        {
+            var manager = CreateLibraryManager();
+            var podcastDir = Path.Combine(tempDir.FullName, "My Show");
+            var seasonDir = Path.Combine(podcastDir, "Season 1");
+            Directory.CreateDirectory(seasonDir);
+
+            var strmPath = Path.Combine(seasonDir, "2026-12-01 - Audio Ep.strm");
+            var audioUrlPath = Path.Combine(seasonDir, "2026-12-01 - Audio Ep.audiourl");
+            await File.WriteAllTextAsync(strmPath, "http://localhost:8096/Podcast/Stream/old-directory-id");
+
+            var config = new PluginConfiguration { WebPlayerCompatibilityMode = "auto", DownloadThumbnails = false };
+            var episode = new PodcastEpisode
+            {
+                Title = "Audio Ep",
+                PubDate = new DateTime(2026, 12, 1),
+                MediaUrl = "https://cdn.example.com/audio.mp3"
+            };
+
+            await manager.CreateEpisodeFilesAsync(podcastDir, episode, 1, config, CancellationToken.None);
+
+            var expectedId = Convert.ToBase64String(Encoding.UTF8.GetBytes(audioUrlPath))
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+            Assert.Equal($"http://localhost:8096/Podcast/Stream/{expectedId}", await File.ReadAllTextAsync(strmPath));
         }
         finally
         {
