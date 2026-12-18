@@ -156,7 +156,7 @@ namespace Jellyfin.Plugin.Podcast.Api
             try
             {
                 var base64 = episodeId.Replace('-', '+').Replace('_', '/');
-                base64 += base64.Length % 4 switch
+                base64 += (base64.Length % 4) switch
                 {
                     2 => "==",
                     3 => "=",
